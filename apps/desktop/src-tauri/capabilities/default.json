@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "pet-stage: transparent window, passthrough toggling, positioning and tray events",
+  "windows": ["pet-stage"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:tray:default",
+    "core:window:allow-set-ignore-cursor-events",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size",
+    "core:window:allow-set-focus",
+    "core:window:allow-outer-position",
+    "core:window:allow-outer-size",
+    "core:window:allow-scale-factor"
+  ]
+}

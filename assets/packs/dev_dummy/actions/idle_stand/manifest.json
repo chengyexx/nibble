@@ -1,0 +1,39 @@
+{
+  "id": "idle_stand",
+  "name": "占位站立",
+  "category": "base",
+  "fps": 12,
+  "frame_size": [
+    256,
+    256
+  ],
+  "columns": 8,
+  "segments": {
+    "loop": [
+      0,
+      11
+    ]
+  },
+  "loop_count_range": [
+    1,
+    1
+  ],
+  "weight": 100,
+  "cooldown_sec": 0,
+  "enabled": true,
+  "interruptible": true,
+  "hitboxes": {
+    "head": [
+      0.25,
+      0.15,
+      0.75,
+      0.48
+    ],
+    "body": [
+      0.22,
+      0.48,
+      0.78,
+      0.88
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "drag_struggle",
+  "name": "占位挣扎",
+  "category": "drag",
+  "fps": 12,
+  "frame_size": [
+    256,
+    256
+  ],
+  "columns": 8,
+  "segments": {
+    "loop": [
+      0,
+      7
+    ]
+  },
+  "loop_count_range": [
+    1,
+    1
+  ],
+  "weight": 0,
+  "cooldown_sec": 0,
+  "enabled": true,
+  "interruptible": true,
+  "hitboxes": {
+    "head": [
+      0.25,
+      0.15,
+      0.75,
+      0.48
+    ],
+    "body": [
+      0.22,
+      0.48,
+      0.78,
+      0.88
+    ]
+  }
+}

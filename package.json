@@ -1,0 +1,15 @@
+{
+  "name": "nibble",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm --filter @nibble/desktop tauri dev",
+    "build": "pnpm --filter @nibble/desktop build",
+    "typecheck": "pnpm --filter @nibble/desktop typecheck",
+    "tsc": "pnpm --filter @nibble/desktop exec tsc",
+    "test": "pnpm --filter @nibble/desktop test",
+    "tauri": "pnpm --filter @nibble/desktop tauri",
+    "assets:dummy": "uv run --with pillow tools/gen_dummy_pack.py"
+  }
+}

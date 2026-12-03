@@ -1,0 +1,47 @@
+{
+  "id": "idle_eat",
+  "name": "占位干饭",
+  "category": "idle",
+  "fps": 12,
+  "frame_size": [
+    256,
+    256
+  ],
+  "columns": 8,
+  "segments": {
+    "enter": [
+      0,
+      5
+    ],
+    "loop": [
+      6,
+      17
+    ],
+    "exit": [
+      18,
+      23
+    ]
+  },
+  "loop_count_range": [
+    2,
+    4
+  ],
+  "weight": 40,
+  "cooldown_sec": 8,
+  "enabled": true,
+  "interruptible": true,
+  "hitboxes": {
+    "head": [
+      0.25,
+      0.15,
+      0.75,
+      0.48
+    ],
+    "body": [
+      0.22,
+      0.48,
+      0.78,
+      0.88
+    ]
+  }
+}

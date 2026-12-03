@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  font-family:
+    "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+canvas {
+  cursor: default;
+}
+
+@keyframes pet-bounce {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.06) translateY(-4px);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pet-bounce {
+  animation: pet-bounce 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-bounce {
+    animation: none;
+  }
+}

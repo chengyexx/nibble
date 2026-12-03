@@ -1,0 +1,33 @@
+# --- Node ---
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# --- Rust / Tauri ---
+target/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+*.pdb
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.uv/
+.pytest_cache/
+.ruff_cache/
+
+# --- 运行时数据 ---
+.env
+.env.*
+!.env.example
+*.log
+
+# --- 编辑器 / 系统 ---
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
