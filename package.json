@@ -10,6 +10,8 @@
     "tsc": "pnpm --filter @nibble/desktop exec tsc",
     "test": "pnpm --filter @nibble/desktop test",
     "tauri": "pnpm --filter @nibble/desktop tauri",
-    "assets:dummy": "uv run --with pillow tools/gen_dummy_pack.py"
+    "assets:dummy": "uv run --with pillow tools/gen_dummy_pack.py",
+    "assets:mochi": "uv run --project tools/asset_packer python tools/gen_mochi_pack.py",
+    "asset:test": "uv run --project tools/asset_packer pytest -q"
   }
 }

@@ -1,0 +1,39 @@
+{
+  "id": "dock_sit",
+  "name": "Mochi 坐边",
+  "category": "dock",
+  "fps": 12.0,
+  "frame_size": [
+    256,
+    256
+  ],
+  "columns": 8,
+  "segments": {
+    "loop": [
+      0,
+      11
+    ]
+  },
+  "loop_count_range": [
+    1,
+    1
+  ],
+  "weight": 0.0,
+  "cooldown_sec": 0,
+  "enabled": true,
+  "interruptible": true,
+  "hitboxes": {
+    "head": [
+      0.258,
+      0.178,
+      0.738,
+      0.548
+    ],
+    "body": [
+      0.215,
+      0.514,
+      0.781,
+      0.934
+    ]
+  }
+}

@@ -4,7 +4,8 @@ import type {
   PackResponse,
   Rect,
 } from "./types";
-import { PET_SIZE, STAGE_HEIGHT, STAGE_WIDTH } from "./types";
+import { STAGE_HEIGHT, STAGE_WIDTH } from "./types";
+import { petBoundsForScale } from "./Physics";
 
 interface LoadedAction {
   manifest: ActionManifest;
@@ -18,6 +19,7 @@ export class SpriteCanvasRenderer implements IPetRenderer {
   private currentAction: string | null = null;
   private currentFrame = 0;
   private dpr = 0;
+  private scale = 1;
 
   constructor(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d", { alpha: true });
@@ -88,12 +90,11 @@ export class SpriteCanvasRenderer implements IPetRenderer {
   }
 
   getPetBounds(): Rect {
-    return {
-      x: (STAGE_WIDTH - PET_SIZE) / 2,
-      y: STAGE_HEIGHT - PET_SIZE,
-      width: PET_SIZE,
-      height: PET_SIZE,
-    };
+    return petBoundsForScale(this.scale);
+  }
+
+  setScale(scale: number): void {
+    this.scale = Number.isFinite(scale) ? scale : 1;
   }
 
   dispose(): void {

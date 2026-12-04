@@ -1,0 +1,19 @@
+{
+  "id": "dev_mochi",
+  "name": "Mochi 团子",
+  "author": "nibble",
+  "version": "0.1.0",
+  "default_scale": 1.0,
+  "anchor": [
+    0.5,
+    0.94
+  ],
+  "actions_dir": "actions",
+  "preview_action": "idle_stand",
+  "actions": [
+    "idle_stand",
+    "idle_eat",
+    "dock_sit",
+    "drag_struggle"
+  ]
+}

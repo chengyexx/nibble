@@ -40,6 +40,7 @@ export class ActionFSM {
   private lastTick = 0;
   private nextIdleAt = 0;
   private started = false;
+  private docked = false;
 
   constructor(manifests: ActionManifest[]) {
     for (const manifest of manifests) {
@@ -93,6 +94,7 @@ export class ActionFSM {
       priority: this.priority,
       loopsDone: this.loopsDone,
       loopsTarget: this.loopsTarget,
+      docked: this.docked,
     };
   }
 
@@ -140,8 +142,27 @@ export class ActionFSM {
     if (!active) {
       return;
     }
+    this.docked = false;
     const actionId = this.manifests.has(DRAG_ACTION) ? DRAG_ACTION : BASE_ACTION;
     this.begin(actionId, 0, Number.POSITIVE_INFINITY, now);
+  }
+
+  /** 吸附到窗口顶边时优先 dock_sit；没有则回退 idle_stand。 */
+  setDocked(active: boolean, now = performance.now()): void {
+    this.docked = active;
+    if (active) {
+      const dock = Array.from(this.manifests.values()).find(
+        (manifest) => manifest.category === "dock" || manifest.id === "dock_sit",
+      );
+      if (dock) {
+        this.begin(dock.id, 2, Number.POSITIVE_INFINITY, now);
+        return;
+      }
+      this.begin(BASE_ACTION, 3, 1, now);
+      return;
+    }
+    this.begin(BASE_ACTION, 3, 1, now);
+    this.nextIdleAt = now + 1500;
   }
 
   setFalling(active: boolean): void {
@@ -153,6 +174,7 @@ export class ActionFSM {
   }
 
   land(now = performance.now()): void {
+    this.docked = false;
     this.begin(BASE_ACTION, 3, 1, now);
     this.nextIdleAt = now + 2500;
   }
@@ -261,6 +283,13 @@ export class ActionFSM {
   }
 
   private startIdleOrBase(now: number): void {
+    if (this.docked) {
+      const dock = Array.from(this.manifests.values()).find(
+        (manifest) => manifest.category === "dock" || manifest.id === "dock_sit",
+      );
+      this.begin(dock ? dock.id : BASE_ACTION, dock ? 2 : 3, Number.POSITIVE_INFINITY, now);
+      return;
+    }
     if (now < this.nextIdleAt) {
       this.begin(BASE_ACTION, 3, 1, now);
       return;

@@ -21,6 +21,7 @@ export type ActionCategory =
   | "base"
   | "idle"
   | "drag"
+  | "dock"
   | "react"
   | "agent"
   | "sleep";
@@ -50,10 +51,13 @@ export interface ActionManifest {
 export interface PetPack {
   id: string;
   name: string;
+  author?: string;
   version: string;
   default_scale: number;
   anchor: readonly [x: number, y: number];
   actions_dir: string;
+  preview_action?: string;
+  actions?: string[];
 }
 
 export interface ActionAsset {
@@ -77,6 +81,7 @@ export interface FsmSnapshot {
   priority: Priority;
   loopsDone: number;
   loopsTarget: number;
+  docked: boolean;
 }
 
 export interface IPetRenderer {
@@ -84,9 +89,12 @@ export interface IPetRenderer {
   playFrame(actionId: string, frameIndex: number): void;
   render(): void;
   getPetBounds(): Rect;
+  setScale(scale: number): void;
   dispose(): void;
 }
 
 export const STAGE_WIDTH = 420;
 export const STAGE_HEIGHT = 460;
 export const PET_SIZE = 220;
+export const PET_SCALE_MIN = 0.6;
+export const PET_SCALE_MAX = 1.5;

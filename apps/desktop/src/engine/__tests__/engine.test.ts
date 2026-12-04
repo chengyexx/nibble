@@ -3,9 +3,14 @@ import { ActionFSM } from "../ActionFSM";
 import {
   createFallState,
   hitTestRegion,
+  petBoundsForScale,
   stepFall,
 } from "../Physics";
 import type { ActionManifest } from "../types";
+import {
+  applyActionOverrides,
+  clampPetScale,
+} from "../../services/configSync";
 
 function manifest(
   overrides: Partial<ActionManifest> & Pick<ActionManifest, "id" | "category">,
@@ -41,6 +46,13 @@ const eat = manifest({
 const drag = manifest({
   id: "drag_struggle",
   category: "drag",
+  segments: { loop: [0, 1] },
+  weight: 0,
+});
+
+const dock = manifest({
+  id: "dock_sit",
+  category: "dock",
   segments: { loop: [0, 1] },
   weight: 0,
 });
@@ -100,6 +112,20 @@ describe("ActionFSM", () => {
     expect(fsm.snapshot().priority).toBe(3);
     expect(fsm.snapshot().actionId).toBe("idle_stand");
   });
+
+  it("switches to dock_sit while docked and returns to base on release", () => {
+    const fsm = new ActionFSM([base, eat, drag, dock]);
+    fsm.start(0);
+
+    fsm.setDocked(true, 0);
+    expect(fsm.snapshot().docked).toBe(true);
+    expect(fsm.snapshot().actionId).toBe("dock_sit");
+    expect(fsm.snapshot().priority).toBe(2);
+
+    fsm.setDocked(false, 1000);
+    expect(fsm.snapshot().docked).toBe(false);
+    expect(fsm.snapshot().actionId).toBe("idle_stand");
+  });
 });
 
 describe("Physics", () => {
@@ -138,5 +164,36 @@ describe("Physics", () => {
     expect(hitTestRegion(target, bounds, 210, 310)).toBe("head");
     expect(hitTestRegion(target, bounds, 210, 400)).toBe("body");
     expect(hitTestRegion(target, bounds, 10, 10)).toBeNull();
+  });
+
+  it("computes scaled pet bounds within the stage", () => {
+    const normal = petBoundsForScale(1);
+    expect(normal).toEqual({ x: 100, y: 240, width: 220, height: 220 });
+
+    const large = petBoundsForScale(1.5);
+    expect(large.width).toBe(330);
+    expect(large.x).toBe(45);
+    expect(large.y).toBe(130);
+
+    expect(petBoundsForScale(9).width).toBe(330);
+    expect(petBoundsForScale(0).width).toBe(132);
+  });
+});
+
+describe("config sync", () => {
+  it("applies per-pack action overrides without mutating input", () => {
+    const manifests = [base, eat];
+    const result = applyActionOverrides(manifests, "dev_mochi", {
+      dev_mochi: { idle_eat: false },
+    });
+    expect(result[0]!.enabled).toBe(true);
+    expect(result[1]!.enabled).toBe(false);
+    expect(eat.enabled).toBe(true);
+  });
+
+  it("clamps pet scale to the supported range", () => {
+    expect(clampPetScale(1.234)).toBe(1.23);
+    expect(clampPetScale(9)).toBe(1.5);
+    expect(clampPetScale(0.1)).toBe(0.6);
   });
 });

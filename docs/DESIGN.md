@@ -252,3 +252,56 @@ desktop-pet/
 | **M2：素材管线与细腻桌面交互** | 第 2 周 | 1. `tools/asset_packer` 绿幕/视频一键入库 CLI<br>2. `control-panel` 窗口（动作勾选、权重滑块、热刷新、开机自启）<br>3. 分区 Hitbox 差异反馈（摸头/戳身/连击生气）<br>4. `win_docking` 窗口顶边吸附（拖至浏览器/IDE 顶边自动坐稳并跟随） | 1. 丢入一段绿幕视频 10 秒内打包为对齐的 WebP 动作包并热加载生效<br>2. 摸头与戳身体反馈清晰；吸附窗口最小化/关闭后桌宠自然掉落回任务栏<br>3. 制作并跑通首批 5+ 个正式 Q 版动作（待机、干饭、打瞌睡、挣扎、摸头） |
 | **M3：Python 大脑与 L1/L1.5/L2 感知** | 第 3 周 | 1. FastAPI WebSocket 后端 + Tauri Sidecar 自动拉起与父进程防僵尸<br>2. L1 窗口/全屏/黑名单/久坐监控 + L1.5 本地 Agent Webhook<br>3. L2 `mss` 活动窗截屏 + `dHash` 去重 + 接入 OpenAI 兼容 VLM | 1. 全屏游戏启动 2 秒内自动静音休眠；黑名单窗口零截屏<br>2. 向 `/hooks/agent` 发送模拟事件，桌宠 100ms 内切入对应思考/敲键盘/庆祝动作<br>3. 触发屏幕感知后弹出脱敏吐槽气泡并联动动作，磁盘无任何截图残留 |
 | **M4：二次交互闭环与长期打磨** | 第 4 周+ | 1. 气泡快捷回复胶囊 + 点击展开流式迷你对话抽屉（动态切换焦点）<br>2. SQLite 短期上下文记忆 + 负反馈动态冷却 + 每日额度熔断<br>3. 崩溃日志、安装包打包（NSIS/MSI）与性能基准回归报告 | 1. 点击气泡可顺畅追问多轮，输入时不丢字，关闭抽屉后立即恢复不抢焦点<br>2. 点「先别打扰」后 30 分钟内严格零打扰；达到每日配额后自动平稳降级至 L1+L1.5<br>3. 睡眠唤醒、显示器热插拔、托盘退出与卸载全程无僵尸进程残留 |
+
+---
+
+## 7. M2 落地契约补充（2026-12）
+
+### 7.1 新增模块
+
+- `apps/desktop/src-tauri/src/win_docking.rs`：`EnumWindows` + DWM 扩展边框探测，返回 `DockTarget`；30Hz 跟随与脱附复用 `win_passthrough` 轮询线程。
+- `apps/desktop/src-tauri/src/config.rs`：`config.json` 读写、动作包扫描/导入、设置窗口懒创建、配置 Commands。
+- `apps/desktop/src-tauri/src/pet_menu.rs`：右键桌宠的原生 `popup_menu`。
+- `tools/asset_packer/`：PNG/GIF/WebP/雪碧图 → 透明 WebP 动作包 CLI；`tools/gen_mochi_pack.py` 调用它生成 `assets/packs/dev_mochi`。
+- `apps/desktop/src/settings/SettingsApp.tsx`：设置窗口 UI，`App.tsx` 按窗口 label 路由（URL 查询作为辅助）。
+
+### 7.2 配置契约
+
+路径：`app.path().app_config_dir()/config.json`。
+
+```json
+{
+  "active_pack": "dev_mochi",
+  "pet_scale": 1.0,
+  "gravity_enabled": true,
+  "docking_enabled": true,
+  "action_overrides": {},
+  "custom_packs_dir": null,
+  "last_position": { "x": 1263, "y": 411 }
+}
+```
+
+Commands：`get_config`、`update_config(patch)`、`remember_position`、`list_action_packs`、`load_action_pack`、`import_action_pack`、`open_packs_dir`、`open_settings_window`、`reset_pet_position`、`show_pet_menu`。
+
+配置更新后广播 `config-updated`（完整 config）；`pet_scale` 只改变 Canvas 内渲染尺寸与热区，不改变透明窗口尺寸。
+
+### 7.3 设置窗口与菜单
+
+- 设置窗口按需创建 `WebviewWindowBuilder`，label 固定为 `settings`，尺寸 760×560，关闭即销毁；`WS_EX_NOACTIVATE`/子类化/穿透只作用于 `pet-stage`。
+- 右键菜单与托盘菜单共享配置状态；重力/吸附使用 `CheckMenuItem` 勾选态。
+- 全局 `Ctrl+Shift+D` 使用 `RegisterHotKey(pet_hwnd, 0x4E49, MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT, 'D')`；`WM_HOTKEY` 在 `pet_stage_wndproc` 内处理；未使用任何键盘钩子。
+- Tauri `WebviewUrl::App` 直接携带 `?window=settings` 会解析为 `about:blank`，因此窗口先加载 `index.html`，前端按 label 路由，并在加载后 `history.replaceState` 补齐 URL 查询参数。
+
+### 7.4 吸附契约
+
+- `find_dock_target(pet_x, pet_y, pet_w, pet_foot_y)` 使用 `EnumWindows` 的 Z-Order，过滤：自身进程、不可见、最小化、DWM cloaked、工具窗、桌面/任务栏类、小于 240×120、顶边 <= monitor.rcWork.top + 20。
+- 目标矩形优先 `DWMWA_EXTENDED_FRAME_BOUNDS`，失败回退 `GetWindowRect`。
+- 命中条件：桌宠中心在 `[left+24·dpi, right-24·dpi]`，脚底距 `top` 不超过 `36·dpi`。
+- 松手吸附：记录 `offset_x`，脚底对齐目标顶边；30Hz 跟随目标移动；目标关闭/最小化/隐身/最大化到顶时清除吸附并发送 `dock-released`，前端按重力设置回落。
+- 事件：`dock-candidate`（拖拽指示）、`dock-engaged`、`dock-released`。
+
+### 7.5 动作包契约扩展
+
+- `pack.json` 增加 `author`、`preview_action`、`actions`；保留 `actions_dir` 兼容 M1。
+- `manifest.json` 增加 `category: "dock"`，吸附时优先 `dock_sit`。
+- `asset_packer` 输出：无损透明 WebP（每行最多 8 列）、`manifest.json`、`pack.json`；`validate` 校验所有文件、帧数、段连续性与热区范围。

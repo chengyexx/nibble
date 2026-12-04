@@ -1,21 +1,28 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::OnceLock;
 
 use serde::Serialize;
-use tauri::WebviewWindow;
+use tauri::{AppHandle, Emitter, WebviewWindow};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTOPRIMARY, MONITOR_FROM_FLAGS,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWLP_WNDPROC, MA_NOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE, WM_ACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE, WM_ACTIVATE, WM_HOTKEY,
     WM_MOUSEACTIVATE, WNDPROC, WS_EX_NOACTIVATE,
 };
+
+const HOTKEY_ID: i32 = 0x4E49;
+static HOTKEY_APP: OnceLock<AppHandle> = OnceLock::new();
 
 /// 由 set_focusable 同步；false 时拦截一切激活请求。
 static IS_FOCUSABLE: AtomicBool = AtomicBool::new(false);
@@ -30,6 +37,13 @@ unsafe extern "system" fn pet_stage_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_HOTKEY && wparam.0 == HOTKEY_ID as usize {
+        if let Some(app) = HOTKEY_APP.get() {
+            let _ = app.emit("toggle-hud", ());
+        }
+        return LRESULT(0);
+    }
+
     if !IS_FOCUSABLE.load(Ordering::SeqCst) {
         // 点击不激活，但保留鼠标事件（MA_NOACTIVATE，而非 MA_NOACTIVATEANDEAT）。
         if msg == WM_MOUSEACTIVATE {
@@ -241,8 +255,34 @@ fn apply_no_activate(hwnd: HWND, enabled: bool) {
     }
 }
 
-pub fn setup_pet_window(window: &WebviewWindow) -> Result<(), String> {
+/// Ctrl+Shift+D：RegisterHotKey（非键盘钩子），WM_HOTKEY 在子类化回调里处理。
+pub fn register_hotkey(window: &WebviewWindow, app: &AppHandle) -> Result<(), String> {
+    let _ = HOTKEY_APP.set(app.clone());
     let hwnd = hwnd_of(window)?;
+    match unsafe {
+        RegisterHotKey(
+            hwnd,
+            HOTKEY_ID,
+            MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+            0x44,
+        )
+    } {
+        Ok(()) => {}
+        Err(error) => eprintln!("[nibble] RegisterHotKey(Ctrl+Shift+D) failed: {error}"),
+    }
+
+    let raw_hwnd = hwnd.0 as isize;
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event {
+            unsafe {
+                let _ = UnregisterHotKey(HWND(raw_hwnd as *mut c_void), HOTKEY_ID);
+            }
+        }
+    });
+    Ok(())
+}
+
+pub fn setup_pet_window(window: &WebviewWindow) -> Result<(), String> {    let hwnd = hwnd_of(window)?;
     IS_FOCUSABLE.store(false, Ordering::SeqCst);
     install_focus_guard(hwnd);
     apply_no_activate(hwnd, true);

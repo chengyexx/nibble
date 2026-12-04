@@ -5,7 +5,9 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+
+use crate::config;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ActionAsset {
@@ -41,45 +43,14 @@ fn safe_relative_dir(value: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
-fn locate_packs_root(app: &AppHandle, pack_name: &str) -> Option<PathBuf> {
-    if let Ok(resource_dir) = app.path().resource_dir() {
-        let candidate = resource_dir.join("assets").join("packs");
-        if candidate.join(pack_name).join("pack.json").is_file() {
-            return Some(candidate);
-        }
-    }
-
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            starts.push(parent.to_path_buf());
-        }
-    }
-
-    for start in starts {
-        for ancestor in start.ancestors().take(8) {
-            let candidate = ancestor.join("assets").join("packs");
-            if candidate.join(pack_name).join("pack.json").is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-
-    None
-}
-
 #[tauri::command]
 pub fn load_action_pack(app: AppHandle, pack_name: String) -> Result<PackResponse, String> {
     if !safe_pack_name(&pack_name) {
         return Err(format!("invalid pack name: {pack_name}"));
     }
 
-    let packs_root = locate_packs_root(&app, &pack_name)
+    let pack_dir = config::find_pack_dir(&app, &pack_name)
         .ok_or_else(|| format!("asset pack not found: {pack_name}"))?;
-    let pack_dir = packs_root.join(&pack_name);
     let pack = read_json(&pack_dir.join("pack.json"))?;
 
     let actions_dir_name = pack

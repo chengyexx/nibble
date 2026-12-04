@@ -3,8 +3,6 @@ import { ActionFSM } from "../engine/ActionFSM";
 import {
   createFallState,
   hitTestRegion,
-  loadSavedPosition,
-  savePosition,
   stepFall,
 } from "../engine/Physics";
 import type { FallState } from "../engine/Physics";
@@ -12,17 +10,31 @@ import { SpriteCanvasRenderer } from "../engine/SpriteRenderer";
 import type { FsmSnapshot, Rect } from "../engine/types";
 import { STAGE_HEIGHT, STAGE_WIDTH } from "../engine/types";
 import {
+  type AppConfig,
   beginDrag,
+  getConfig,
   getWindowMetrics,
   isTauri,
   loadActionPack,
   moveWindowPhysical,
+  onConfigUpdated,
+  onDockCandidate,
+  onDockEngaged,
+  onDockReleased,
   onDragForceEnd,
   onPassthroughChanged,
   onPetReset,
+  onPreviewAction,
   onToggleHud,
+  rememberPosition,
   setInteractiveRegions,
+  showPetMenu,
+  updateConfig,
 } from "../services/tauriBridge";
+import {
+  applyActionOverrides,
+  clampPetScale,
+} from "../services/configSync";
 import { DebugHUD } from "./DebugHUD";
 
 type PressState = {
@@ -30,6 +42,16 @@ type PressState = {
   y: number;
   startedAt: number;
   pointerId: number;
+};
+
+const DEFAULT_CONFIG: AppConfig = {
+  active_pack: "dev_mochi",
+  pet_scale: 1,
+  gravity_enabled: true,
+  docking_enabled: true,
+  action_overrides: {},
+  custom_packs_dir: null,
+  last_position: null,
 };
 
 function isHudTarget(target: EventTarget | null): boolean {
@@ -79,6 +101,25 @@ function drawHitboxes(
   context.restore();
 }
 
+function drawDockHint(canvas: HTMLCanvasElement, renderer: SpriteCanvasRenderer): void {
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return;
+  }
+  const bounds = renderer.getPetBounds();
+  context.save();
+  context.setLineDash([6, 4]);
+  context.lineWidth = 2;
+  context.strokeStyle = "rgba(34, 211, 238, 0.9)";
+  context.shadowColor = "rgba(34, 211, 238, 0.7)";
+  context.shadowBlur = 8;
+  context.beginPath();
+  context.moveTo(bounds.x + 12, bounds.y + bounds.height - 2);
+  context.lineTo(bounds.x + bounds.width - 12, bounds.y + bounds.height - 2);
+  context.stroke();
+  context.restore();
+}
+
 export function PetStage() {
   const inTauri = isTauri();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -92,6 +133,9 @@ export function PetStage() {
   const reportRegionsRef = useRef<() => void>(() => undefined);
   const bounceTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
+  const configRef = useRef<AppConfig>(DEFAULT_CONFIG);
+  const dockHintRef = useRef(false);
+  const loadGenerationRef = useRef(0);
 
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,118 +200,170 @@ export function PetStage() {
     };
     reportRegionsRef.current = reportRegions;
 
+    const rememberCurrentPosition = async () => {
+      try {
+        const metrics = await getWindowMetrics();
+        configRef.current = {
+          ...configRef.current,
+          last_position: { x: metrics.x, y: metrics.y },
+        };
+        await rememberPosition(metrics.x, metrics.y);
+      } catch {
+        // 位置持久化失败不影响主流程。
+      }
+    };
+
     const startFall = async () => {
+      if (!configRef.current.gravity_enabled) {
+        fsmRef.current?.land();
+        await rememberCurrentPosition();
+        return;
+      }
       const metrics = await getWindowMetrics();
       fallRef.current = createFallState(metrics);
       fsmRef.current?.setFalling(true);
     };
 
-    const bootstrap = async () => {
+    const loadPackForConfig = async (config: AppConfig): Promise<void> => {
+      const generation = ++loadGenerationRef.current;
       try {
-        const pack = await loadActionPack("dev_dummy");
-        if (disposed) {
+        const pack = await loadActionPack(config.active_pack);
+        if (disposed || generation !== loadGenerationRef.current) {
           return;
         }
-
         const renderer = new SpriteCanvasRenderer(canvas);
         await renderer.loadPack(pack);
-        if (disposed) {
+        if (disposed || generation !== loadGenerationRef.current) {
           renderer.dispose();
           return;
         }
-
-        const fsm = new ActionFSM(pack.actions.map((item) => item.manifest));
+        renderer.setScale(clampPetScale(config.pet_scale));
+        const manifests = applyActionOverrides(
+          pack.actions.map((item) => item.manifest),
+          config.active_pack,
+          config.action_overrides,
+        );
+        const fsm = new ActionFSM(manifests);
         fsm.start();
+
+        const previous = rendererRef.current;
         rendererRef.current = renderer;
         fsmRef.current = fsm;
+        previous?.dispose();
         setIdleEatEnabled(fsm.isEnabled("idle_eat"));
+        setError(null);
         setReady(true);
-
-        const saved = loadSavedPosition();
-        if (saved) {
-          await moveWindowPhysical(saved.x, saved.y);
-          const metrics = await getWindowMetrics();
-          const maxX = Math.max(
-            metrics.work_area.x,
-            metrics.work_area.x + metrics.work_area.width - metrics.width,
-          );
-          const maxY = Math.max(
-            metrics.work_area.y,
-            metrics.work_area.y + metrics.work_area.height - metrics.height,
-          );
-          const x = Math.min(Math.max(saved.x, metrics.work_area.x), maxX);
-          const y = Math.min(Math.max(saved.y, metrics.work_area.y), maxY);
-          if (x !== saved.x || y !== saved.y) {
-            await moveWindowPhysical(x, y);
-          }
-          setDpiScale(metrics.scale_factor);
-        } else {
-          const metrics = await getWindowMetrics();
-          setDpiScale(metrics.scale_factor);
-        }
-
         reportRegions();
-        lastFrameAt = performance.now();
-
-        const loop = (now: number) => {
-          if (disposed) {
-            return;
-          }
-
-          const currentFsm = fsmRef.current;
-          const currentRenderer = rendererRef.current;
-          if (currentFsm && currentRenderer) {
-            currentFsm.tick(now);
-            const snap = currentFsm.snapshot();
-            currentRenderer.playFrame(snap.actionId, snap.frameIndex);
-            currentRenderer.render();
-
-            if (hudOpenRef.current) {
-              drawHitboxes(canvas, currentFsm, currentRenderer);
-            }
-
-            const fall = fallRef.current;
-            if (fall) {
-              const dt = Math.min(0.05, Math.max(0, (now - lastFrameAt) / 1000));
-              const step = stepFall(fall, dt);
-              void moveWindowPhysical(step.x, step.y);
-              if (step.done) {
-                fallRef.current = null;
-                currentFsm.land();
-                savePosition(step.x, step.y);
-              }
-            }
-
-            frameCount += 1;
-            if (now - fpsWindowStart >= 500) {
-              setFps(Math.round((frameCount * 1000) / (now - fpsWindowStart)));
-              frameCount = 0;
-              fpsWindowStart = now;
-            }
-
-            if (now - lastHudPush >= 100) {
-              setSnapshot(snap);
-              lastHudPush = now;
-            }
-
-            if (now - lastMetricsAt >= 1500) {
-              lastMetricsAt = now;
-              void getWindowMetrics()
-                .then((metrics) => setDpiScale(metrics.scale_factor))
-                .catch(() => undefined);
-            }
-          }
-
-          lastFrameAt = now;
-          raf = requestAnimationFrame(loop);
-        };
-
-        raf = requestAnimationFrame(loop);
       } catch (cause) {
         if (!disposed) {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
       }
+    };
+
+    const bootstrap = async () => {
+      let config = DEFAULT_CONFIG;
+      try {
+        config = await getConfig();
+      } catch {
+        // 使用默认 dev_mochi，避免配置读取失败阻断启动。
+      }
+      if (disposed) {
+        return;
+      }
+      configRef.current = config;
+      await loadPackForConfig(config);
+      if (disposed) {
+        return;
+      }
+
+      const saved = config.last_position;
+      if (saved) {
+        await moveWindowPhysical(saved.x, saved.y);
+        const metrics = await getWindowMetrics();
+        const maxX = Math.max(
+          metrics.work_area.x,
+          metrics.work_area.x + metrics.work_area.width - metrics.width,
+        );
+        const maxY = Math.max(
+          metrics.work_area.y,
+          metrics.work_area.y + metrics.work_area.height - metrics.height,
+        );
+        const x = Math.min(Math.max(saved.x, metrics.work_area.x), maxX);
+        const y = Math.min(Math.max(saved.y, metrics.work_area.y), maxY);
+        if (x !== saved.x || y !== saved.y) {
+          await moveWindowPhysical(x, y);
+        }
+        setDpiScale(metrics.scale_factor);
+      } else {
+        const metrics = await getWindowMetrics();
+        setDpiScale(metrics.scale_factor);
+      }
+
+      reportRegions();
+      lastFrameAt = performance.now();
+
+      const loop = (now: number) => {
+        if (disposed) {
+          return;
+        }
+
+        const currentFsm = fsmRef.current;
+        const currentRenderer = rendererRef.current;
+        if (currentFsm && currentRenderer) {
+          currentFsm.tick(now);
+          const snap = currentFsm.snapshot();
+          currentRenderer.playFrame(snap.actionId, snap.frameIndex);
+          currentRenderer.render();
+
+          if (dockHintRef.current) {
+            drawDockHint(canvas, currentRenderer);
+          }
+          if (hudOpenRef.current) {
+            drawHitboxes(canvas, currentFsm, currentRenderer);
+          }
+
+          const fall = fallRef.current;
+          if (fall) {
+            const dt = Math.min(0.05, Math.max(0, (now - lastFrameAt) / 1000));
+            const step = stepFall(fall, dt);
+            void moveWindowPhysical(step.x, step.y);
+            if (step.done) {
+              fallRef.current = null;
+              currentFsm.land();
+              configRef.current = {
+                ...configRef.current,
+                last_position: { x: step.x, y: step.y },
+              };
+              void rememberPosition(step.x, step.y);
+            }
+          }
+
+          frameCount += 1;
+          if (now - fpsWindowStart >= 500) {
+            setFps(Math.round((frameCount * 1000) / (now - fpsWindowStart)));
+            frameCount = 0;
+            fpsWindowStart = now;
+          }
+
+          if (now - lastHudPush >= 100) {
+            setSnapshot(snap);
+            lastHudPush = now;
+          }
+
+          if (now - lastMetricsAt >= 1500) {
+            lastMetricsAt = now;
+            void getWindowMetrics()
+              .then((metrics) => setDpiScale(metrics.scale_factor))
+              .catch(() => undefined);
+          }
+        }
+
+        lastFrameAt = now;
+        raf = requestAnimationFrame(loop);
+      };
+
+      raf = requestAnimationFrame(loop);
     };
 
     void bootstrap();
@@ -283,7 +379,37 @@ export function PetStage() {
     register(
       onDragForceEnd(() => {
         draggingRef.current = false;
-        void startFall();
+        dockHintRef.current = false;
+        if (configRef.current.gravity_enabled) {
+          void startFall();
+        } else {
+          fsmRef.current?.land();
+          void rememberCurrentPosition();
+        }
+      }),
+    );
+    register(
+      onDockCandidate((payload) => {
+        dockHintRef.current = payload.active === true;
+      }),
+    );
+    register(
+      onDockEngaged(() => {
+        fallRef.current = null;
+        draggingRef.current = false;
+        dockHintRef.current = false;
+        fsmRef.current?.setDocked(true);
+      }),
+    );
+    register(
+      onDockReleased(() => {
+        dockHintRef.current = false;
+        fsmRef.current?.setDocked(false);
+        if (configRef.current.gravity_enabled) {
+          void startFall();
+        } else {
+          void rememberCurrentPosition();
+        }
       }),
     );
     register(
@@ -297,19 +423,57 @@ export function PetStage() {
       }),
     );
     register(
+      onPreviewAction((actionId) => {
+        const fsm = fsmRef.current;
+        if (!fsm) {
+          return;
+        }
+        if (fsm.snapshot().docked) {
+          fsm.setDocked(false);
+        }
+        fsm.triggerIdle(actionId);
+      }),
+    );
+    register(
+      onConfigUpdated((next) => {
+        const previous = configRef.current;
+        configRef.current = next;
+        const renderer = rendererRef.current;
+        renderer?.setScale(clampPetScale(next.pet_scale));
+        if (next.active_pack !== previous.active_pack) {
+          void loadPackForConfig(next);
+          return;
+        }
+        const fsm = fsmRef.current;
+        if (fsm) {
+          const overrides = next.action_overrides[next.active_pack] ?? {};
+          for (const [actionId, enabled] of Object.entries(overrides)) {
+            fsm.setActionEnabled(actionId, enabled);
+          }
+          setIdleEatEnabled(fsm.isEnabled("idle_eat"));
+        }
+        reportRegions();
+      }),
+    );
+    register(
       onPetReset(() => {
         fallRef.current = null;
         draggingRef.current = false;
+        dockHintRef.current = false;
         fsmRef.current?.land();
         void getWindowMetrics().then((metrics) => {
           setDpiScale(metrics.scale_factor);
-          savePosition(metrics.x, metrics.y);
+          configRef.current = {
+            ...configRef.current,
+            last_position: { x: metrics.x, y: metrics.y },
+          };
         });
       }),
     );
 
     return () => {
       disposed = true;
+      loadGenerationRef.current += 1;
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKeyDown);
       for (const unlisten of unlisteners) {
@@ -372,6 +536,7 @@ export function PetStage() {
       holdTimerRef.current = null;
     }
     draggingRef.current = true;
+    dockHintRef.current = false;
     fsmRef.current?.setDragging(true);
     void beginDrag().catch((cause) => {
       draggingRef.current = false;
@@ -384,7 +549,6 @@ export function PetStage() {
     if (event.button !== 0) {
       return;
     }
-    // 阻止 WebView2 默认的 mousedown 聚焦行为。
     event.preventDefault();
     if (!ready || draggingRef.current) {
       return;
@@ -465,9 +629,44 @@ export function PetStage() {
     }
   };
 
+  const onContextMenu = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    const fsm = fsmRef.current;
+    const renderer = rendererRef.current;
+    if (!fsm || !renderer) {
+      return;
+    }
+    const manifest = fsm.getManifest(fsm.snapshot().actionId);
+    if (!manifest) {
+      return;
+    }
+    const region = hitTestRegion(
+      manifest,
+      renderer.getPetBounds(),
+      event.clientX,
+      event.clientY,
+    );
+    if (!region) {
+      return;
+    }
+    event.preventDefault();
+    void showPetMenu().catch((cause) => {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    });
+  };
+
   const toggleIdleEat = (enabled: boolean) => {
     fsmRef.current?.setActionEnabled("idle_eat", enabled);
     setIdleEatEnabled(enabled);
+    const config = configRef.current;
+    const packId = config.active_pack;
+    const overrides = {
+      ...config.action_overrides,
+      [packId]: {
+        ...(config.action_overrides[packId] ?? {}),
+        idle_eat: enabled,
+      },
+    };
+    void updateConfig({ action_overrides: overrides }).catch(() => undefined);
   };
 
   return (
@@ -506,6 +705,7 @@ export function PetStage() {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           onMouseDown={(event) => event.preventDefault()}
+          onContextMenu={onContextMenu}
           className={[
             "absolute inset-0 h-[460px] w-[420px] touch-none",
             bounce ? "pet-bounce" : "",
@@ -529,7 +729,7 @@ export function PetStage() {
 
         {!ready && !error && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[11px] text-slate-400">
-            正在载入 dev_dummy…
+            正在载入动作包…
           </div>
         )}
 

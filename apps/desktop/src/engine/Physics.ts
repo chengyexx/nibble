@@ -1,4 +1,5 @@
 import type { ActionManifest, Rect } from "./types";
+import { PET_SCALE_MAX, PET_SCALE_MIN, PET_SIZE, STAGE_HEIGHT, STAGE_WIDTH } from "./types";
 
 export const GRAVITY = 2600;
 export const TERMINAL_VELOCITY = 2400;
@@ -39,6 +40,17 @@ export interface FallStep {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
+}
+
+export function petBoundsForScale(scale: number): Rect {
+  const safe = Number.isFinite(scale) ? clamp(scale, PET_SCALE_MIN, PET_SCALE_MAX) : 1;
+  const size = Math.round(PET_SIZE * safe);
+  return {
+    x: (STAGE_WIDTH - size) / 2,
+    y: STAGE_HEIGHT - size,
+    width: size,
+    height: size,
+  };
 }
 
 export function createFallState(metrics: MetricsLike): FallState {

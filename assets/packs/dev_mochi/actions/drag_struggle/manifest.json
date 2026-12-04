@@ -1,0 +1,39 @@
+{
+  "id": "drag_struggle",
+  "name": "Mochi 挣扎",
+  "category": "drag",
+  "fps": 12.0,
+  "frame_size": [
+    256,
+    256
+  ],
+  "columns": 8,
+  "segments": {
+    "loop": [
+      0,
+      7
+    ]
+  },
+  "loop_count_range": [
+    1,
+    1
+  ],
+  "weight": 0.0,
+  "cooldown_sec": 0,
+  "enabled": true,
+  "interruptible": true,
+  "hitboxes": {
+    "head": [
+      0.26,
+      0.178,
+      0.736,
+      0.548
+    ],
+    "body": [
+      0.218,
+      0.514,
+      0.778,
+      0.934
+    ]
+  }
+}
